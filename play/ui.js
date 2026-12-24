@@ -1,0 +1,255 @@
+// Everything around the scene in the browser: the same screens as the Android app (HomeScreen.kt, PlayScreen.kt, Sheets.kt), built from its pictures, words and signs.
+// data.js (made by tools/build_web.py) brings KEYS, LANGS, ICONS, STORE, ADS, VERSION and BUILD. The game itself answers through window.bdj (web Main.kt).
+// Saving, language, sound, videos, sharing: whatever differs between our site and the game portals is asked of window.PORTAL (web/nen_tang), never decided here.
+(() => { 'use strict';
+const $ = (s, r = document) => r.querySelector(s), el = id => document.getElementById(id), ui = el('ui'), veil = el('veil');
+const MODES = ['tower', 'color', 'guard', 'spin'], ART = {BOMB: 'bomb', GIANT: 'giant', TRIPLE: 'triple', RAINBOW: 'rainbow', SHIELD: 'shield', BRAKE: 'brake', UNDO: 'undo'};
+// Paper that flies when a tower is down.
+const PAPER = ['#ff5f57', '#ff9a2e', '#ffd23e', '#4bc24f', '#22c3d6', '#3a7bf0', '#9a63ea', '#ff86c0'];
+const P = window.PORTAL, {query, box, own, touch} = P, {apple, installed: standalone} = own ? A2HS : {apple: false, installed: true}, android = own && /Android/i.test(navigator.userAgent), page = document.documentElement;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'})[c]);
+const today = () => { const d = new Date(); return Math.floor((d.getTime() - d.getTimezoneOffset() * 60000) / 86400000); };
+/* For the looks of the feasts: the day by this clock, and the country by its time zone, else by the languages. Nothing is asked of the network. Pages of the portals carry no table of zones. */
+window.dayNumber = today; window.land = () => { if (!window.ZONES) return null; let z = ''; try { z = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch {} if (z === 'Asia/Bangkok' && (navigator.languages || []).some(t => /^vi\b/i.test(t))) return 'VN'; /* Windows gives Hanoi the time of Bangkok. */ const l = z && ZONES.split('\n').find(l => l.split(' ').includes(z)); return l ? l.slice(0, 2) : (navigator.languages || []).map(t => /[-_]([A-Z]{2})\b/.exec(t)?.[1]).find(Boolean) || null; };
+let words = {}, lang = 'en', h = null, S = null, screen = '', sheet = '', mode = 'tower', levels = 'tower', intro = null, party = 0, day = null, offered = false, install = null, last = '', busy = false, warned = '', calm = 0; page.classList.toggle('touch', touch);
+
+// ---- words ----------------------------------------------------------------------------------------------------------------
+const T = (k, ...a) => (words[k] ?? k).replace(/%(\d)\$[sd]/g, (_, i) => a[i - 1] ?? '');
+/** The best language for the browser, or for the portal: exact, then the same tongue; Chinese by its script. */
+function guess() {
+  const have = LANGS.map(l => l[0]); for (const raw of P.language ? [P.language] : navigator.languages || [navigator.language || 'en']) {
+    const t = raw.replace('_', '-'), b = t.split('-')[0].toLowerCase(), as = {tl: 'fil', iw: 'he', in: 'id'}[b] || b; const hit = have.find(x => x.toLowerCase() === t.toLowerCase()); if (hit) return hit;
+    if (b === 'zh') return /hant|tw|hk|mo/i.test(t) ? 'zh-TW' : 'zh-CN'; if (b === 'sr' && /latn/i.test(t)) return 'sr-Latn'; if (have.includes(as)) return as;
+  } return 'en'; }
+async function speak(tag) {
+  // Mạng yếu: xin lại tệp chữ vài lần rồi mới về tiếng Anh; đang chơi mà đổi tiếng không được thì giữ tiếng cũ.
+  const bring = async (l, n) => { for (;;) try { const r = await fetch(`words/${l}.json`); if (!r.ok) throw r.status; return await r.json(); } catch (e) { if (--n < 1) throw e; await new Promise(d => setTimeout(d, 1200)); } };
+  const was = lang, old = Object.keys(words).length; lang = tag && LANGS.some(l => l[0] === tag) ? tag : guess(); let list; try { list = await bring(lang, 4); } catch { if (old) { lang = was; return; } lang = 'en'; list = await bring('en', 40); }
+  words = Object.fromEntries(KEYS.map((k, i) => [k, list[i]])); document.documentElement.lang = lang; document.documentElement.dir = /^(ar|ur|he)$/.test(lang) ? 'rtl' : 'ltr'; $('#load b').textContent = T('app_name'); document.title = T('app_name') + ' – ' + T('mode_tower') + ', ' + T('mode_color'); }
+
+// ---- pieces ---------------------------------------------------------------------------------------------------------------
+const icon = n => { const [line, fill, pen] = ICONS[n]; const e = `<g class="e" stroke-linecap="round" stroke-linejoin="round">${fill ? `<path d="${fill}" stroke-width="3.4"/>` : ''}${line ? `<path d="${line}" stroke-width="${pen + 3.2}"/>` : ''}</g>`; return `<svg class="i${n === 'BACK' ? ' turn' : ''}" viewBox="0 0 24 24" aria-hidden="true">${e}<g stroke-linecap="round" stroke-linejoin="round">${fill ? `<path d="${fill}" fill="currentColor" fill-rule="evenodd" stroke="currentColor" stroke-width=".8"/>` : ''}${line ? `<path d="${line}" fill="none" stroke="currentColor" stroke-width="${pen}"/>` : ''}</g></svg>`; };
+const art = (n, c = '') => `<img src="art/${n}.webp" alt=""${c ? ` class="${c}"` : ''}>`, title = (t, tag = 'span', c = '') => `<${tag} class="t ${c}" data-fit>${esc(t)}</${tag}>`;
+const button = (act, inside, c, name, v) => `<button class="b ${c}" data-a="${act}"${v != null ? ` data-v="${esc(v)}"` : ''}${name ? ` aria-label="${esc(name)}" title="${esc(name)}"` : ''}><span>${inside}</span></button>`;
+const wide = (act, text, c = '', {i, a, tail, v} = {}) => button(act, (i ? icon(i).replace('viewBox', 'style="color:#fff" viewBox') : '') + (a ? art(a) : '') + title(text) + (tail != null ? `<span class="t" dir="ltr">${tail}</span>` : ''), 'w ' + c, '', v);
+/** Google Play: always there on Android phones, pale until the game is in the store; elsewhere only once it is. */
+const market = c => STORE || android ? wide('open', T('web_store'), 'blue ' + c + (STORE ? '' : ' off'), {i: 'PLAY', v: STORE}).replace('<button', STORE ? '<button' : '<button disabled') : '';
+const sign = (act, i, name, c = 'blue', v) => button(act, icon(i).replace('viewBox', 'style="color:#fff" viewBox'), 's ' + c, name, v);
+const purse = n => `<div class="purse">${art('art_coin')}<span>${n.toLocaleString('en-US')}</span></div>`, prize = p => `<span class="prize">${art('art_coin')}+${p.coins}${p.tool ? ` ${art('art_' + ART[p.tool])}×${p.count}` : ''}</span>`;
+const dots = (n, c = '') => { const on = n ? (n - 1) % 7 + 1 : 0; return `<div class="dots ${c}">${[1, 2, 3, 4, 5, 6, 7].map(i => `<i${i <= on ? ' class="on"' : ''}></i>`).join('')}${art('art_ticket')}</div>`; };
+const card = (head, body, {c = '', close = 'close', k = ''} = {}) => `<section class="card ${k}" role="dialog" aria-modal="true" aria-label="${esc(head)}">${title(head, 'h2', c)}${close ? sign(close, 'CLOSE', T('close'), 'red') : ''}<div>${body}</div></section>`;
+/** Lettering that is too wide for its place gets smaller. */
+function fit(root) { for (const e of root.querySelectorAll('[data-fit]')) { e.style.fontSize = ''; let s = parseFloat(getComputedStyle(e).fontSize); const least = s * .55; const head = e.tagName === 'H2', p = head ? e : e.parentElement, line = document.createRange(); line.selectNodeContents(e);
+  const wide = () => line.getBoundingClientRect().width / e.getBoundingClientRect().width * e.offsetWidth > e.clientWidth - 32;   // chữ canh giữa tràn đều hai bên nên scrollWidth không thấy
+  while (s > least && (head && wide() || e.scrollWidth > e.clientWidth + 1 && e.clientWidth || p.scrollWidth > p.clientWidth + 1)) { s -= 1; e.style.fontSize = s + 'px'; } } }
+let toastAt = 0; function say(k, v) { const t = el('toast'); t.textContent = T(k, v); t.classList.add('on'); clearTimeout(toastAt); toastAt = setTimeout(() => t.classList.remove('on'), 2300); }
+const flag = (k, d) => bdj.flag(k, d);
+
+// ---- sound ----------------------------------------------------------------------------------------------------------------
+const NAMES = 'tap fire heavy wood can stone glass cube pop boom splash plop scared lost load swap refuse unlock coin star win stuck full'.split(' '), SCALE = [0, 2, 4, 7, 9, 12, 14, 16], buffers = {};
+/** The falling tower has the screen for itself before the card comes. */
+const PARTY = 1000;
+let ctx = null, tune = null, wanted = 0, tuned = -1, lost = 0; const heard = {};
+/** A file that did not arrive is asked for again after these waits: on a weak network the whole visit would otherwise go without that sound. */
+const LATER = [1000, 4000, 15000];
+const fetched = (n, i = 0) => fetch(`snd/${n}.mp3`).then(r => { if (!r.ok) throw new Error(n); return r.arrayBuffer(); }).then(b => ctx.decodeAudioData(b)).then(b => { buffers[n] = b; }).catch(() => { if (i < LATER.length) setTimeout(fetched, LATER[i], n, i + 1); });
+function wake() {
+  if (!ctx) { const C = window.AudioContext || window.webkitAudioContext; if (!C) return; ctx = new C(); for (const n of NAMES) fetched(n); }
+  if (ctx.state !== 'running' && !still()) ctx.resume(); music(); }
+/** Every reason to be silent but the player's own switches: page hidden, an ad on the screen, stopped or muted by the portal. */
+const still = () => document.hidden || P.held || !P.sound;
+function hush() { if (still()) ctx?.suspend(); else ctx?.resume(); music(); }
+P.change = hush;
+/** The saved game came late: the player goes on in the same place, with everything that was there before. */
+P.restored = () => { if (!window.bdj || !S) return; load(); bdj.dress(S.scenery); bdj.coins(0); hush(); speak(box.get('lang')).then(() => { if (screen === 'home' && !sheet) { mode = S.last; home(); } else paint(); }); };
+function music() {
+  if (!ctx || !window.bdj) return; if (!flag('music', true) || still()) { tune?.pause(); return; }
+  if (tuned !== wanted) { tune?.pause(); const e = tune = new Audio(`snd/music${wanted}.mp3`); e.loop = true; e.volume = .32; tuned = wanted; e.onplaying = () => { lost = 0; };
+    // A player that failed stays silent for good, so the next call makes a new one.
+    e.onerror = () => { if (e !== tune) return; tuned = -1; if (lost < LATER.length) setTimeout(music, LATER[lost++]); }; }
+  tune.play().catch(() => {}); }
+function play(n, volume = 1, rate = 1) { if (!ctx || !buffers[n] || still() || !flag('sound', true)) return; const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = buffers[n]; s.playbackRate.value = Math.min(2, Math.max(.5, rate)); g.gain.value = volume; s.connect(g).connect(ctx.destination); s.start(); }
+const feel = ms => { if (touch && navigator.vibrate && flag('shake', true)) navigator.vibrate(ms); }, up = n => 2 ** (n / 12), starAt = s => 520 + s * 260;
+/** What a thing is made of decides how it sounds when it is hit. */
+const STUFF = {WOOD: 'wood', PLANK: 'wood', TNT: 'wood', CAN: 'can', STEEL: 'can', STONE: 'stone', GLASS: 'glass', ICE: 'glass', CUBE: 'cube', FRIEND: 'cube'};
+function cue(k, value, mat) {
+  const now = performance.now(), key = k === 'HIT' ? k + mat : k; if (now - (heard[key] || 0) < ({HIT: 55, SPLASH: 70, POP: 26, SHATTER: 60, SCARED: 500, BONUS: 60}[k] || 20)) return; heard[key] = now; const any = .94 + Math.random() * .12;
+  switch (k) {
+    case 'FIRE': play(value ? 'heavy' : 'fire', .9, any); feel(value ? 26 : 16); break;
+    case 'HIT': { const v = Math.min(1, value / 14); if (v > .08) play(STUFF[mat] || 'stone', .12 + v * .7, any + (1 - v) * .12); if (value > 12) feel(8); break; }
+    case 'SHATTER': play('glass', .8, any * 1.06); feel(8); break;
+    // A group that pops climbs up the scale, block after block.
+    case 'POP': play('pop', .6, up(SCALE[Math.min(SCALE.length - 1, value | 0)])); if (!value) feel(12); break;
+    case 'BOOM': play('boom', 1, any); feel([30, 20, 40]); break; case 'SPLASH': play(value > 1.2 ? 'splash' : 'plop', Math.min(.7, .2 + value * .25), any); break; case 'SCARED': play('scared', .8, any); break; case 'LOST': play('lost', .9); feel([20, 40, 60]); break;
+    case 'LOAD': play('load', .8); feel(10); break; case 'SWAP': play('swap', .7); feel(8); break; case 'REFUSE': play('refuse', .8); feel([14, 40, 14]); break; case 'UNLOCK': play('unlock', .9); feel(12); break; case 'STUCK': play('stuck', .7); feel(28); break;
+    case 'WIN': play('win'); feel(28); for (let s = 0; s < value; s++) setTimeout(() => { play('star', .9, up([0, 4, 7][s])); feel(14); }, PARTY + starAt(s)); break; } }
+
+// ---- videos for help --------------------------------------------------------------------------------------------------------
+// Only what the player asks for: one tap, one video, one prize. Where they come from is up to the portal.
+let film = null, wish = null, dry = 0, watched = false; const videos = () => P.canVideo() && Date.now() > dry;
+/** The prize comes only after the whole video. Nothing to show, a blocked script or a closed video: the game goes on as before. */
+function watch(name, prize) {
+  if (film) return; if (P.consent?.needed()) { wish = [name, prize, sheet]; show('ads'); return; }
+  let seen = false, late = 0; const me = film = {}, at = last, wait = ms => { clearTimeout(late); if (film === me) late = setTimeout(() => { if (!seen) end(false); }, ms); };
+  const pay = () => { watched = name === 'double'; prize(); P.flush(); }, end = won => {
+    // Given up on it, and it came after all and was watched to the end: the promise is kept, or paid in coins when its card is gone.
+    if (film !== me) { if (won) { dry = 0; if (last === at) pay(); else { bdj.coins(150); P.flush(); play('coin'); } } return; }
+    film = null; clearTimeout(late); el('film').hidden = true; hush(); if (won) pay(); else if (!seen) { dry = Date.now() + 60000; say('no_video'); if (screen === 'play' || sheet) cards(true); } };
+  $('#film p').textContent = T('loading'); el('film').hidden = false; wait(9000);
+  P.video(name, {sound: flag('sound', true), live: () => film === me, wait: () => wait(30000), open: () => { seen = true; clearTimeout(late); }, end}); }
+/** On the portals the button says in words that a video comes; on our site the picture does. */
+const free = (act, text, c = '', o = {}) => !videos() ? '' : own ? wide(act, text, c, {i: 'VIDEO', ...o}) : wide(act, text, c + ' ad', {i: 'VIDEO', ...o}).replace(/(<span class="t " data-fit>.*?<\/span>)/, `<span class="two">$1<small>${esc(T('ad_watch'))}</small></span>`);
+/** Between two rounds the portal may show an ad. The first wins stay without, so does the pause right after a video for double coins, and our own site never has one. */
+async function rest(name, go) { if (!P.breaks || S.wins < 3) return go(); if (busy) return; if (watched) { watched = false; return go(); } busy = true; const slow = setTimeout(() => { $('#film p').textContent = ''; el('film').hidden = false; }, 500); try { await P.rest(name); } catch { /* No ad, then. */ } clearTimeout(slow); el('film').hidden = true; busy = false; go(); }
+/** News for the portal and for our own numbers: where players stop. */
+const tell = (what, x) => { P.say('level_' + what, {world: x.mode, level: String(x.number)}); const n = {started: 'progression_started', completed: 'progression_completed', failed: 'progression_failed'}[what]; if (n) P.note(n, {level_id: x.mode + '_' + x.number, step_index: x.number, mode: x.mode, stars: what === 'completed' ? x.stars : undefined}); };
+
+// ---- celebration ------------------------------------------------------------------------------------------------------------
+const paper = el('party'), pen = paper.getContext('2d'); let scraps = [], coins = [], began = 0, going = false; 
+function throwPaper(power) { const c = S?.fest?.paper?.length ? S.fest.paper : PAPER; scraps = Array.from({length: 34 + 26 * power}, (_, i) => { const l = i % 2 === 0, a = (52 + Math.random() * 32) * Math.PI / 180, v = 1.15 + Math.random() * 1.2; return {x: l ? -.03 : 1.03, vx: Math.cos(a) * v * (l ? .62 : -.62), vy: -Math.sin(a) * v, at: .25 + (i >> 1) % power * .42 + Math.random() * .12, s: .6 + Math.random() * .5, c: c[Math.random() * c.length | 0], spin: Math.random() * 14 - 7, turn: 5 + Math.random() * 8, round: Math.random() < .25}; }); began = performance.now(); draw(); }
+const coin = new Image(); coin.src = 'art/art_coin.webp';
+/** Coins on their way from the prize to the purse. */
+function fly(from, to) { if (!from || !to) return; const a = from.getBoundingClientRect(), b = to.getBoundingClientRect(), t = performance.now(); coins = Array.from({length: 9}, (_, i) => ({i, t, x: a.left + a.height / 2, y: a.top + a.height / 2, u: b.left + b.height / 2, v: b.top + b.height / 2})); draw(); }
+function draw() { if (going) return; going = true; requestAnimationFrame(frame); }
+function frame() {
+  const d = Math.min(devicePixelRatio || 1, 2), w = innerWidth, H = innerHeight, now = performance.now(); if (paper.width !== Math.round(w * d) || paper.height !== Math.round(H * d)) { paper.width = Math.round(w * d); paper.height = Math.round(H * d); } pen.setTransform(d, 0, 0, d, 0, 0); pen.clearRect(0, 0, w, H); let alive = false; const s = (now - began) / 1000;
+  if (s < 4.4) for (const p of scraps) { const t = s - p.at; alive = true; if (t <= 0) continue; const e = (1 - Math.exp(-1.7 * t)) / 1.7, x = p.x * w + p.vx * e * H * .62 + Math.sin(t * 3 + p.turn) * 8, y = (.8 + p.vy * e + .62 * (t - e)) * H; if (y > H + 12) continue; const f = Math.cos(t * p.turn), k = 12 * p.s; pen.save(); pen.translate(x, y); pen.rotate(p.spin * t); pen.scale(1, Math.max(.12, Math.abs(f))); pen.fillStyle = p.c; pen.globalAlpha = f < 0 ? .84 : 1; pen.beginPath(); p.round ? pen.arc(0, 0, k * .42, 0, 7) : pen.rect(-k / 2, -k * .34, k, k * .68); pen.fill(); pen.restore(); }
+  for (const c of coins) { const k = ((now - c.t) / 750 - c.i * .055) / .8; if (k < 1) alive = true; if (k <= 0 || k >= 1) continue; const e = k * k * (3 - 2 * k), a = c.i * 2.4, o = 46 * Math.sin(Math.min(1, k * 1.6) * Math.PI), z = 30 * (1.15 - .4 * k), q = Math.max(.2, Math.abs(Math.cos(k * 9 + c.i))); pen.drawImage(coin, c.x + (c.u - c.x) * e + Math.cos(a) * o - z * q / 2, c.y + (c.v - c.y) * e + Math.sin(a) * o - 30 * Math.sin(k * Math.PI) - z / 2, z * q, z); }
+  if (alive) requestAnimationFrame(frame); else { going = false; scraps = []; coins = []; pen.clearRect(0, 0, w, H); } }
+
+// ---- screens --------------------------------------------------------------------------------------------------------------
+const load = () => S = bdj.read(today());
+/** Tells the engine which part of the window is free for the board. */
+function place() { const s = $('.stage', ui); if (!s || !window.bdj) return; const r = s.getBoundingClientRect(); bdj.area(r.left, r.top, r.right, r.bottom); }
+const modeCard = (x, small) => { const on = (small ? levels : mode) === x; return `<button class="mode${on ? ' on' : ''}" role="tab" aria-selected="${on}" data-a="${small ? 'tab' : 'mode'}" data-v="${x}">${art('mode_' + x)}<p>${title(T('mode_' + x))}${small ? '' : `<em>${S.open[MODES.indexOf(x)]}</em>`}</p></button>`; };
+/** The greeting of a feast under the lettering. The look itself is the business of the game, see Festival.kt. */
+const hello = () => { const f = S.fest; return f?.hello ? `<p class="hello">${f.art ? art('art_fest_' + f.art) : ''}${title(T(f.hello))}</p>` : ''; };
+function paint() {
+  load(); const top = `<div class="bar">${purse(S.coins)}<div class="x"></div>${S.wins ? `<button class="flame${S.done ? ' on' : ''}" data-a="sheet" data-v="streak" aria-label="${esc(T('streak'))}, ${S.streak}">${art('art_flame')}<span>${S.streak}</span></button>` : ''}<button class="gift${S.giftReady ? ' on' : ''}" data-a="sheet" data-v="gift" aria-label="${esc(T('gift_title'))}">${art('art_gift')}</button>${sign('sheet', 'GEAR', T('settings'), 'blue', 'settings')}</div>`;
+  if (sheet === 'settings') ui.innerHTML = settings();
+  else if (screen === 'home') {
+    const n = S.run && S.run.mode === mode ? S.run.number : S.open[MODES.indexOf(mode)], logo = T('logo').split('|');
+    ui.innerHTML = `<main class="home">${top}<h1 class="logo" style="margin-block:2px 0" aria-label="${esc(T('app_name'))}">${logo.map(l => title(l)).join('')}</h1>${hello()}<div class="side"><div class="stage"></div>${P.sharing ? sign('invite', 'SHARE', T('invite'), 'green') : ''}${standalone || apple ? '' : sign('sheet', 'PLUS', T('web_install'), 'gold', 'install')}</div><div class="menu" role="tablist">${MODES.map(x => modeCard(x)).join('')}<div class="go"${S.fest ? ` style="--fest:${S.fest.face};--festl:${S.fest.lip}"` : ''}>${wide('play', T(S.run && S.run.mode === mode ? 'resume' : 'play') + '  ·  ' + T('level_n', n), 'main', {i: 'PLAY'})}${sign('map', 'GRID', T('levels'), 'gold')}</div>${android ? market('get') : apple && !standalone ? wide('sheet', T('web_ios'), 'blue get', {i: 'PLUS', v: 'install'}) : ''}</div></main>`;
+  } else if (screen === 'levels') {
+    const k = MODES.indexOf(levels), open = S.open[k], hard = bdj.hard(levels); let g = '';
+    for (let i = 1; i <= Math.max(hard.length, open); i++) { const lock = i > open, now = i === open, x = hard[i - 1] || 0, s = lock || now ? 0 : bdj.stars(levels, i); g += `<button class="b lv ${lock ? 'lock' : now ? 'gold' : x === 2 ? 'violet' : x === 1 ? 'red' : ''}" ${lock ? 'tabindex="-1" aria-disabled="true"' : 'data-a="level"'} data-v="${i}"><span><b class="t">${i}</b>${lock ? icon('LOCK') : now ? icon('PLAY') : `<span class="st">${[1, 2, 3].map(q => art(q <= s ? 'art_star' : 'art_star_off')).join('')}</span>`}</span></button>`; }
+    ui.innerHTML = `<main class="levels"><div class="bar">${sign('back', 'BACK', T('back'))}${title(T('mode_' + levels), 'h1')}<div class="purse">${art('art_star')}<span>${S.sums[k]}</span></div></div><div class="tabs" role="tablist">${MODES.map(x => modeCard(x, true)).join('')}</div><p>${esc(T('about_' + levels))}</p><div class="grid">${g}</div></main>`;
+    const now = $('.lv.gold', ui), box = $('.grid', ui); if (now) box.scrollTop = now.offsetTop - box.offsetTop - box.clientHeight / 2;
+  } else if (screen === 'play' && h) {
+    ui.innerHTML = `<main class="play${h.number === 1 ? ' first' : ''}"><div class="bar"><div>${sign('sheet', 'PAUSE', T('pause'), 'blue', 'pause')}</div><div class="badge h${h.hard}"><div>${h.hard ? art('art_flame', 'fire') : ''}${title(T('level_n', h.number))}</div><u><i style="width:6%"></i></u></div>${purse(h.coins)}</div><div class="stage"></div><div class="swap" hidden>${sign('swap', 'SWAP', T('coach_swap'), 'gold')}</div><div class="ammo"><i></i><b></b></div><div class="tools">${h.tools.map((t, i) => `<div class="tl" data-t="${t.id}">${button('tool', art('art_' + ART[t.id]), 'tool', T('tool_' + t.id.toLowerCase()) + (touch ? '' : ` (${i + 1})`), t.id)}<kbd>${i + 1}</kbd><em></em></div>`).join('')}</div><div class="coach" hidden></div></main>`; status();
+    if (h.hard && !h.done && warned !== h.mode + h.number) { warned = h.mode + h.number; const w = document.createElement('div'); w.className = 'warn ' + (h.hard === 2 ? 'violet' : 'red'); w.innerHTML = `<div>${art('art_flame', 'fire').repeat(h.hard + 1)}</div>${title(T(h.hard === 2 ? 'very_hard' : 'hard'))}`; ui.firstChild.append(w); setTimeout(() => w.remove(), 1950); }
+  }
+  fit(ui); place(); }
+/** Numbers of the running level, without building the screen anew. */
+function status() {
+  if (screen !== 'play' || sheet === 'settings' || !$('.play', ui)) return; $('.badge i', ui).style.width = Math.max(6, 100 * h.done / Math.max(1, h.total)) + '%'; const p = $('.purse', ui), n = p.lastChild, c = h.coins.toLocaleString('en-US'); if (n.textContent !== c) { const more = h.coins > +n.textContent.replace(/,/g, ''); n.textContent = c; if (more) { p.classList.remove('up'); void p.offsetWidth; p.classList.add('up'); } }
+  for (const t of h.tools) { const e = $(`[data-t=${t.id}]`, ui); if (!e) continue; const m = e.lastChild; m.textContent = t.n || '+'; m.className = t.n ? '' : 'no'; e.classList.toggle('on', h.active === t.id); e.classList.toggle('dim', t.id === 'UNDO' && !h.canUndo); }
+  const a = $('.ammo', ui), had = +a.dataset.n; if (had !== h.balls || a.dataset.a !== (h.active || '')) { a.innerHTML = `${h.active ? art('art_' + ART[h.active]) + (h.activeLeft ? `<small>×${h.activeLeft}</small>` : '') : '<i></i>'}<b>${h.balls}</b>`; if (h.balls > had) { a.classList.remove('up'); void a.offsetWidth; a.classList.add('up'); } a.dataset.n = h.balls; a.dataset.a = h.active || ''; } a.classList.toggle('low', h.balls < 2 && h.phase === 'PLAY'); $('.swap', ui).hidden = !h.canSwap;
+  const k = $('.coach', ui), text = h.phase !== 'PLAY' || !h.coach ? '' : h.coach > 1 ? T('coach_swap') : T('coach_' + h.mode); k.hidden = !text; if (text) k.textContent = text; }
+/** Balls that are left over turn into coins, one after the other, while the paper flies: the first nine are worth two each, the rest only go. */
+function count(spare) { const a = $('.ammo', ui), b = a && $('b', a); if (!b || spare < 1) return; let n = spare, i = 0; const wait = Math.max(60, 900 / spare), step = () => { if (!b.isConnected || h?.phase !== 'WON') return; if (i >= 9) { b.textContent = 0; return; } b.textContent = --n; const e = document.createElement('em'); e.className = 'plus'; e.textContent = '+2'; a.append(e); setTimeout(() => e.remove(), 700); play('coin', .55, up(SCALE[Math.min(SCALE.length - 1, i)])); i++; if (n > 0) setTimeout(step, wait); }; setTimeout(step, 60); }
+/** One word of praise over the bay. */
+function cheer(k, n) { const p = $('.play', ui); if (!p || !k) return; $('.cheer', p)?.remove(); const e = document.createElement('div'); e.className = 'cheer n' + n; e.setAttribute('role', 'status'); e.innerHTML = title(T(k)); p.append(e); setTimeout(() => e.remove(), 1400); }
+
+// ---- cards ----------------------------------------------------------------------------------------------------------------
+/** Too few coins, and no video either: the button that costs coins is pale and says why. */
+const poor = price => h.coins < price && !videos(), lack = () => `<p class="lack">${esc(T('need_coins'))}</p>`;
+const shop = (head, picture, text, price, buy) => card(head, `<div class="disc">${art(picture)}</div><p>${esc(text)}</p>${free('free', T('free'), 'main', {v: buy})}${wide(buy, String(price), 'gold' + (videos() ? '' : ' main') + (poor(price) ? ' off' : ''), {a: 'art_coin'})}${poor(price) ? lack() : ''}`, {close: 'dismiss', k: 'duo'});
+/** Challenge a friend: our own card with a link, or the portal's own window. */
+const dare = c => P.sharing ? wide(P.sharing === 'link' ? 'sheet' : 'dare', T('share_title'), c + 'violet', {i: 'SHARE', v: 'share'}) : '';
+const CUBE = '<svg viewBox="0 0 24 24" aria-hidden="true"><g stroke="#12355b" stroke-width="1.4" stroke-linejoin="round"><path d="M12 2l9 5-9 5-9-5z" fill="#ffd98a"/><path d="M3 7l9 5v10l-9-5z" fill="#ffb52b"/><path d="M21 7l-9 5v10l9-5z" fill="#d98a1c"/></g></svg>';
+const CARDS = {
+  win() { const a = h.stars; return card(T(['', 'win_ok', 'win_good', 'win_title'][a]), `<div class="stars">${[0, 1, 2].map(i => `<span>${art('art_star_off', 'off')}${i < a ? art('art_star', 'got').replace('<img', `<img style="animation-delay:${starAt(i) - 170}ms"`) : ''}</span>`).join('')}</div>${h.spare > 0 ? `<div class="spare" style="animation-delay:${starAt(a - 1)}ms"><i class="shot"></i><span>×${h.spare}</span>${art('art_coin')}<span>+${Math.min(h.spare, 9) * (h.doubled ? 4 : 2)}</span></div>` : ''}<div class="sum">${art('art_coin')}<span class="t">+${h.reward * (h.doubled ? 2 : 1)}</span></div>${day ? `<button class="lit${day.prize ? ' big' : ''}" data-a="sheet" data-v="streak">${art('art_flame', 'fire')}<div>${esc(T('streak'))}${day.prize ? prize(day.prize) : dots(day.days)}</div><span class="t">${day.days}</span></button>` : ''}${h.doubled ? '' : free('double', T('win_double'), 'gold', {tail: '×2'})}${wide('next', T('next'), 'big main', {i: 'PLAY'})}<div class="row">${sign('home', 'HOME', T('home'))}${sign('retry', 'RETRY', T('restart'))}${dare('low ')}</div>`, {c: 'green', close: '', k: 'win duo'}); },
+  /** The friend has fallen: a step back helps. No ball is left: a few more help. When nothing can help any more the card says so by offering only a new start. */
+  stuck() {
+    const fell = h.fallen, tool = fell ? 'UNDO' : '', t = fell && h.tools.find(x => x.id === tool), price = t ? t.price : h.morePrice, film_ = videos() && h.rescued < P.revives, broke = !film_ && !(t && t.n) && h.coins < price, left = h.total - h.done, again = c => wide('retry', T('restart'), c, {i: 'RETRY'});
+    if (fell ? !h.canUndo : !h.canMore) return card(T(fell ? 'fallen_title' : 'stuck_title'), `<div class="disc low">${art(fell ? 'art_fallen' : 'art_more')}</div>${wide('retry', T('restart'), 'big main', {i: 'RETRY'})}<div class="row">${sign('home', 'HOME', T('home'))}</div>`, {c: 'red', close: '', k: 'duo'});
+    return card(T(fell ? 'fallen_title' : 'stuck_title'), `<div class="disc low">${art(fell ? 'art_fallen' : 'art_more')}</div>${!fell && left <= 3 ? `<div class="near">${CUBE}<span>${esc(T('stuck_near', left))}</span></div>` : ''}<p>${esc(T(fell ? 'fallen_text' : 'stuck_text'))}</p>${t && t.n ? wide('use', T('tool_undo'), 'main', {a: 'art_undo', tail: '×' + t.n, v: tool}) : (film_ ? free('freeon', T(fell ? 'tool_undo' : 'more_balls'), 'main', {v: tool}) : '') + wide('goon', T(fell ? 'tool_undo' : 'more_balls'), 'gold' + (film_ || broke ? '' : ' main') + (broke ? ' off' : ''), {a: 'art_coin', tail: price, v: tool}) + (broke ? lack() + again('big main') : '')}<div class="row">${broke ? '' : again('low blue')}${sign('home', 'HOME', T('home'))}</div>`, {c: 'red', close: '', k: 'duo'}); },
+  offer: () => shop(T('tool_' + h.offer.toLowerCase()), 'art_' + ART[h.offer], T('about_' + h.offer.toLowerCase()), h.offerPrice, 'buy'),
+  intro: () => card(T('tool_' + intro.toLowerCase()), `<div class="disc">${art('art_' + ART[intro])}</div><p>${esc(T('about_' + intro.toLowerCase()))}</p>${wide('first', T('use'), 'main')}`, {k: 'duo'}),
+  pause: () => card(T('pause'), `${wide('close', T('resume'), 'main', {i: 'PLAY'})}${wide('retry', T('restart'), 'blue', {i: 'RETRY'})}${dare('')}<div class="row">${sign('home', 'HOME', T('home'))}${sign('flip', 'SOUND', T('sound'), flag('sound', true) ? 'blue' : 'lock', 'sound')}${sign('flip', 'MUSIC', T('music'), flag('music', true) ? 'blue' : 'lock', 'music')}${sign('sheet', 'GEAR', T('settings'), 'blue', 'settings')}</div>`),
+  gift: () => card(T('gift_title'), `<div class="days">${S.gifts.map((g, i) => { const d = i + 1, past = d < S.giftDay || d === S.giftDay && !S.giftReady; return `<div class="${past ? 'past' : d === S.giftDay ? 'now' : ''}">${esc(T('day_n', d))}<span>${art(d === 7 ? 'art_coins' : 'art_coin')}${g.tool ? art('art_' + ART[g.tool]) : ''}</span><b>+${g.coins}${past ? ' ✓' : ''}</b></div>`; }).join('')}</div>${S.giftReady ? free('take', T('gift_take'), 'gold', {tail: '×2', v: 2}) + wide('take', T('gift_take'), 'main', {i: 'CHECK', v: 1}) : `<p class="sm">${esc(T('gift_wait'))}</p>`}`, {c: 'violet', k: 'duo'}),
+  streak: () => card(T('streak'), `<div class="big-fire${S.streak ? '' : ' off'}">${art('art_flame', S.done ? 'fire' : '')}<span class="t">${S.streak}</span></div>${dots(S.streak, 'l')}<p><b>${esc(T(S.done ? 'streak_done' : 'streak_today'))}</b></p>${S.lost && videos() ? `<div class="lost"><b>${esc(T('streak_lost', S.lost))}</b>${free('mend', T('streak_mend'), 'gold')}</div>` : ''}<div class="line"><span>${esc(T('streak_goal', S.goal))}</span>${prize(S.goalPrize)}</div><div class="line">${art('art_ticket').replace('<img', '<img style="height:40px"')}<span>${esc(T('streak_ticket'))} <span dir="ltr">${S.tickets}/2</span><small>${esc(T('streak_ticket_text'))}</small></span></div>`, {k: 'duo'}),
+  ads: () => card(T('ask_ads_title'), `<p>${esc(T('ask_ads_brief'))}</p>${wide('agree', T('yes'), 'main', {i: 'VIDEO'})}`, {close: 'refuse'}),
+  share() { const [t, u] = challenge(), e = encodeURIComponent; return card(T('share_title'), `<div class="pic">${art('mode_' + h.mode)}${title(T('share_head'), 'span')}</div><p>${esc(t)}</p>${navigator.share ? wide('send', T('share_link'), 'main', {i: 'SHARE'}) : `<div class="to">${[['WhatsApp', `https://wa.me/?text=${e(t + '\n' + u)}`], ['Telegram', `https://t.me/share/url?url=${e(u)}&text=${e(t)}`], ['Facebook', `https://www.facebook.com/sharer/sharer.php?u=${e(u)}`], ['X', `https://x.com/intent/post?text=${e(t)}&url=${e(u)}`]].map(([n, l]) => wide('open', n, 'low blue', {v: l})).join('')}</div>`}<input class="url" readonly value="${esc(u)}" aria-label="${esc(T('share_link'))}">`, {c: 'violet', k: 'duo'}); },
+  install: () => card(T(apple ? 'web_ios' : 'web_install'), `<img src="icon/192.png" class="face" alt="">${apple ? `<ol class="steps scroll">${A2HS.steps(lang).map(s => `<li><span class="ap">${s.svg}</span><span>${esc(s.text)}${s.more ? `<small>${esc(s.more)}</small>` : ''}</span></li>`).join('')}</ol>` : install ? wide('install', T('web_install'), 'main', {i: 'PLUS'}) : `<p>${esc(T('web_menu'))}</p>`}${apple ? '' : market('')}`),
+  language: () => card(T('language'), `<div class="langs" role="radiogroup">${[['', T('language_auto')], ...LANGS].map(([t, n]) => { const on = (box.get('lang') || '') === t; return `<button role="radio" aria-checked="${on}" class="${on ? 'on' : ''}" data-a="lang" data-v="${t}"><b lang="${t || lang}">${esc(n)}</b>${on ? '✓' : ''}</button>`; }).join('')}</div>`),
+};
+const pick = (kind, list, now, w) => `<div class="picks" role="radiogroup">${list.map(([k, a, v]) => `<button class="pk${w ? ' wide' : ''}${v === now ? ' on' : ''}" role="radio" aria-checked="${v === now}" data-a="dress" data-v="${kind}:${v}">${art(a)}<span data-fit>${esc(T(k))}</span></button>`).join('')}</div>`;
+const line = (i, k, on, text) => `<button class="line" role="switch" aria-checked="${on}" data-a="flip" data-v="${k}">${icon(i)}<span>${esc(T(k === 'shake' ? 'vibration' : k))}${text ? `<small>${esc(T(text))}</small>` : ''}</span><i class="tg"></i></button>`, go = (i, k, act, v) => `<button class="line" data-a="${act}"${v ? ` data-v="${v}"` : ''}>${icon(i)}<span>${esc(T(k))}</span></button>`;
+const settings = () => `<main class="set"><div class="stage"></div>${card(T('settings'), `<div class="scroll"><h3>${esc(T('scenery'))}</h3>${pick('scenery', [-1, 0, 1, 2, 3, 4].map(n => ['look_' + (n < 0 ? 'auto' : n), 'look_' + (n < 0 ? 'auto' : n), n]), S.scenery, true)}<h3>${esc(T('play_with'))}</h3>${line('SOUND', 'sound', flag('sound', true))}${line('MUSIC', 'music', flag('music', true))}${touch && navigator.vibrate ? line('SHAKE', 'shake', flag('shake', true)) : ''}${line('SHAPES', 'shapes', flag('shapes', false), 'shapes_text')}${line('FEAST', 'feast', flag('feast', true), 'feast_text')}<h3>${esc(T('more'))}</h3>${go('GLOBE', 'language', 'sheet', 'language')}${standalone ? '' : go('PLUS', 'web_install', 'sheet', 'install')}${STORE ? go('PLAY', 'web_store', 'open', STORE) : ''}${P.sharing ? go('SHARE', 'invite', 'invite') : ''}${own ? go('SHIELD', 'privacy', 'open', '../privacy/') : ''}${P.consent?.open() ? go('VIDEO', 'ad_choices', 'choices') : ''}${P.mail ? go('MAIL', 'contact', 'open', P.mail) : ''}${P.studio ? `<button class="line" data-a="open" data-v="${P.studio}">${icon('GRID')}<span>LBUtilities Games</span></button>` : ''}<p class="ver" dir="ltr">Tower Smash Cove ${VERSION} · ${BUILD}</p></div>`)}</main>`;
+/** Shows the card that belongs to the state of the game, or none. */
+function cards(fresh) {
+  const k = sheet && sheet !== 'settings' ? sheet : screen !== 'play' || !h || sheet ? '' : intro ? 'intro' : h.phase === 'WON' ? (performance.now() < party ? '' : 'win') : h.offer ? 'offer' : h.phase === 'STUCK' ? 'stuck' : ''; P.playing = screen === 'play' && h?.phase === 'PLAY' && !k && !sheet; if (k === last && !fresh) return; const new_ = k !== last; last = k; veil.classList.toggle('on', !!k); veil.classList.toggle('still', !new_); veil.classList.toggle('low', k === 'stuck' && !h.fallen); if (k === 'stuck' && new_) calm = performance.now() + 400; veil.innerHTML = k ? CARDS[k]() : ''; if (!k) return; if (new_) el('toast').classList.remove('on'); fit(veil); if (!new_) veil.firstChild.style.animation = 'none';
+  if (k === 'win' && new_) { const t = starAt(h.stars - 1); setTimeout(() => { if (last === 'win') { play('coin', 1, 1.1); fly($('.sum', veil), $('.purse', ui)); } }, t + 480); if (day) setTimeout(() => play(day?.prize ? 'unlock' : 'full', 1, 1.15), t + 760); } }
+function show(k) { const was = sheet; sheet = k; if (screen === 'play' && h?.phase === 'PLAY' && !was !== !k) tell(k ? 'paused' : 'resumed', h); if (was === 'settings' || k === 'settings') paint(); if (k && k !== 'settings') load(); cards(true); }
+
+// ---- what the player does ---------------------------------------------------------------------------------------------------
+const challenge = () => [T('share_try', h.number, T('app_name')), `${location.origin}${location.pathname}?m=${h.mode}&l=${h.number}`];
+const send = (text, url) => navigator.share ? navigator.share({text, url}).catch(() => {}) : navigator.clipboard?.writeText(text + '\n' + url).then(() => say('share_link'), () => {});
+const start = (m, n) => { screen = 'play'; sheet = ''; watched = false; intro = null; mode = m; day = null; wanted = m === 'tower' || m === 'guard' ? 0 : 1; music(); bdj.play(m, n); };
+/** After a level that a friend sent the player goes back to the own row. */
+const next = () => { load(); rest('next', () => start(h.mode, Math.min(h.number + 1, S.open[MODES.indexOf(h.mode)]))); };
+/** Leaving or repeating a level that is over is a pause; in the middle of a level it is not. */
+// No ad after a card that has just offered a video and was turned down: CrazyGames forbids both in one place.
+const over = (name, go) => { load(); h && (h.phase === 'WON' || h.phase === 'STUCK' && !h.canMore && !h.fallen) && screen === 'play' ? rest(name, go) : go(); };
+function home() { screen = 'home'; sheet = ''; intro = null; bdj.home(mode); P.flush(); paint(); cards(true); if (!offered && S.giftReady && S.wins > 0) { offered = true; setTimeout(() => { if (screen === 'home' && !sheet) show('gift'); }, 700); } }
+function back() {
+  if (film || busy) return true; if (sheet === 'ads') ACTS.refuse(); else if (sheet === 'language') show('settings'); else if ((sheet === 'settings' || sheet === 'share') && screen === 'play' && h.phase === 'PLAY') { show('pause'); } else if (sheet) show(''); else if (intro) { intro = null; cards(); } else if (screen === 'levels') { screen = 'home'; if (mode !== levels) { mode = levels; bdj.home(mode); } paint(); }
+  else if (screen === 'play' && h.offer) bdj.dismiss(); else if (screen === 'play' && h.phase === 'PLAY') show('pause'); else if (screen === 'play') home(); else return false; return true; }
+const ACTS = {
+  back, close: () => { if (intro) { intro = null; cards(); } else back0(); }, dismiss: () => bdj.dismiss(), sheet: show, home, retry: () => over('retry', () => { sheet = ''; day = null; bdj.retry(); }), next, dare: () => P.share('challenge'),
+  mode: x => { if (x === mode) ACTS.map(); else { mode = x; bdj.home(x); paint(); } }, map: () => { levels = mode; screen = 'levels'; paint(); }, tab: x => { levels = x; paint(); }, play: () => start(mode, S.run && S.run.mode === mode ? S.run.number : S.open[MODES.indexOf(mode)]), level: n => start(levels, +n),
+  swap: () => bdj.swap(),
+  tool: t => { const n = h.tools.find(x => x.id === t).n; if (t === 'UNDO' && !h.canUndo) return; if (n > 0 && h.active !== t && !flag('seen_' + t, false)) { intro = t; cards(); } else bdj.tool(t); }, first: () => { const t = intro; bdj.setFlag('seen_' + t, true); intro = null; cards(); bdj.tool(t); }, use: t => bdj.tool(t),
+  buy: () => { const t = h.offer; bdj.setFlag('seen_' + t, true); if (!bdj.buy(t)) say('need_coins'); }, goon: t => { if (!(t ? bdj.buy(t) : bdj.buyMore())) say('need_coins'); },
+  free: () => watch('help', () => { bdj.setFlag('seen_' + h.offer, true); bdj.give(h.offer); }), freeon: t => watch('go_on', () => { bdj.rescued(); t ? bdj.give(t) : bdj.more(); }), double: () => watch('double', () => { bdj.double(); cards(true); play('coin', 1, 1.1); fly($('.sum', veil), $('.purse', ui)); }),
+  mend: () => watch('streak', () => { bdj.mend(today()); play('unlock'); load(); cards(true); }), agree: () => { P.consent.yes(); const [n, p, s] = wish; wish = null; sheet = s; cards(true); watch(n, p); }, refuse: () => { const s = wish?.[2] || ''; wish = null; show(s); }, choices: () => P.consent.change(),
+  take: n => { if (+n === 2) return watch('gift', () => ACTS.took(2)); ACTS.took(1); }, took: n => { load(); if (!S.giftReady) return; bdj.takeGift(today(), n); P.flush(); play('coin'); fly($('.now', veil), $('.purse', ui)); say('gift_done'); load(); const p = $('.purse', ui); if (p) p.lastChild.textContent = S.coins.toLocaleString('en-US'); paint(); cards(true); },
+  flip: k => { const v = !flag(k, k !== 'shapes'); bdj.setFlag(k, v); music(); if (sheet === 'settings') { const e = $(`[data-v=${k}]`, ui); e.setAttribute('aria-checked', v); } else cards(true); },
+  dress: v => { const [k, n] = v.split(':'); S[k] = +n; bdj.dress(S.scenery); for (const e of ui.querySelectorAll(`[data-v^="${k}:"]`)) { const on = e.dataset.v === v; e.classList.toggle('on', on); e.setAttribute('aria-checked', on); } },
+  lang: async t => { box.set('lang', t || null); await speak(t); paint(); cards(true); }, invite: () => P.sharing === 'portal' ? P.share('invite') : send(T('share_game', T('app_name')), new URL('..', location.href.split('?')[0]).href), send: () => send(...challenge()), open: u => window.open(u, /^mailto/.test(u) ? '_self' : '_blank', 'noopener'), install: async () => { if (!install) return; install.prompt(); await install.userChoice; install = null; show(''); },
+};
+const back0 = () => { if (sheet === 'pause') show(''); else back(); };
+document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (busy || P.held || performance.now() < calm) return; if (!b) { if (e.target.classList?.contains('url')) { e.target.select(); navigator.clipboard?.writeText(e.target.value).catch(() => {}); } return; } play('tap', .7); feel(6); ACTS[b.dataset.a](b.dataset.v); });
+// Tiếng chỉ mở được trong một thao tác của người chơi, và với ngón tay thì trình duyệt tính lúc nhấc tay (pointerup, touchend, click), không tính lúc đặt xuống. Thiếu mấy dòng này thì lần chạm đầu câm, iPhone có thể câm mãi.
+for (const e of ['pointerdown', 'pointerup', 'touchend', 'click']) document.addEventListener(e, wake, {capture: true, passive: true}); el('stage').addEventListener('pointermove', e => { if (e.pointerType === 'mouse' && window.bdj && screen === 'play') e.target.style.cursor = bdj.over(e.clientX, e.clientY) ? 'pointer' : ''; }); document.addEventListener('contextmenu', e => { if (!e.target.closest?.('input')) e.preventDefault(); });
+// Keyboard: Esc back (our site only: the portals leave it to the browser), Enter the main button, arrows aim (with Shift in small steps), Space fires, 1 to 4 the helpers, S swaps the balls, P pause.
+const ARROWS = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]}, playing = () => screen === 'play' && h?.phase === 'PLAY' && !last && !sheet;
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || !window.bdj || !screen || busy || film || P.held) return; wake(); const k = e.key;
+  if (k === 'Escape') { if (own) { back(); e.preventDefault(); } } else if (ARROWS[k] && playing()) { bdj.nudge(ARROWS[k][0] * (e.shiftKey ? .006 : .02), ARROWS[k][1] * (e.shiftKey ? .006 : .02)); e.preventDefault(); } else if (k === ' ' && playing()) { if (!e.repeat) { document.activeElement?.blur?.(); bdj.fire(); } e.preventDefault(); }
+  else if ((k === 'Enter' || k === ' ') && !document.activeElement?.closest?.('button,input')) { ($('.main', veil.classList.contains('on') ? veil : ui) || {click() {}}).click(); e.preventDefault(); }
+  else if (screen === 'play' && h?.phase === 'PLAY' && !last && !sheet && !e.repeat) { const t = /^[1-4]$/.test(k) ? h.tools[k - 1] : null; if (t) ACTS.tool(t.id); else if (k === 'p' || k === 'P') show('pause'); else if (k === 's' || k === 'S') bdj.swap(); } });
+/* On the way down (true): before the portal's library, see luu.js. */ addEventListener('visibilitychange', () => { if (document.hidden) { window.bdj?.store(); P.flush(); } hush(); }, true); addEventListener('pagehide', () => { window.bdj?.store(); P.flush(); }, true);
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); install = e; }); addEventListener('resize', () => { strip(); fit(ui); fit(veil); });
+/** iOS 26 and 27: a page put on the home screen with a see-through status bar (icons made before 22/12/2026) ends that much above the edge, and nothing can be drawn below. The home indicator lies in that strip, so the buttons may go down to the end of the page. */
+function strip() { page.classList.remove('strip'); page.classList.toggle('strip', apple && standalone && innerHeight > innerWidth && screenHeight() - innerHeight > 30 && parseFloat(getComputedStyle(ui).paddingTop) > 30); }
+const screenHeight = () => window.screen.height; strip();
+// The back button of a phone closes what is open before it leaves the page.
+let held = !own; document.addEventListener('pointerup', () => { if (!held && screen) { held = true; history.pushState(1, ''); } }); if (own) addEventListener('popstate', () => { held = false; if (back()) { held = true; history.pushState(1, ''); } });
+
+// ---- what the game says -----------------------------------------------------------------------------------------------------
+let noted = 0, shown = '', counting = false;
+/** Asks the browser not to clear the saved levels when the disk is full. Firefox would show a question, so it is left alone. */
+const keep = () => { if (own && !/firefox/i.test(navigator.userAgent)) navigator.storage?.persist?.().catch(() => {}); };
+window.ui = {
+  hud(x) {
+    const was = h; h = x; if (screen !== 'play' || counting) return; if (x.phase === 'WON' && was?.phase !== 'WON') { counting = true; day = bdj.played(today()); counting = false; party = performance.now() + PARTY; throwPaper(x.stars); count(x.spare); setTimeout(() => cards(), PARTY + 20); x = h; load(); keep(); /* Kept at once: who leaves right after winning must not lose the level. */ P.flush(); tell('completed', x); } else if (x.phase === 'STUCK' && was?.phase !== 'STUCK') tell('failed', x);
+    const k = `${x.mode}:${x.number}:${x.phase === 'HOME'}`; if (k !== shown || x.done < (was?.done ?? 0) && !x.done) { shown = k; if (x.phase !== 'HOME') { paint(); if (x.phase === 'PLAY') tell('started', x); } } else status();
+    if (x.noteId !== noted) { noted = x.noteId; const n = ['GOOD', 'GREAT', 'WOW', 'LAST'].indexOf(x.note) + 1; if (n) cheer('note_' + x.note.toLowerCase(), n); } cards(); },
+  cue, wake, place,
+  /** Another day has come while the page was open. */
+  again() { if (window.bdj && screen === 'home' && sheet !== 'settings') paint(); else if (window.bdj) load(); },
+  progress(k) { $('#load i').style.width = 6 + 94 * k + '%'; P.progress(k); },
+  async start() {
+    await speaking; coin.decode?.().catch(() => {}); P.warm(flag('sound', true)); S = bdj.read(today()); mode = S.last; const m = query.get('m'), n = parseInt(query.get('l')); if (MODES.includes(m) && n > 0 && n <= bdj.total(m)) { history.replaceState(null, '', location.pathname); start(m, n); } else if (P.straight && !S.wins && S.open.every(n => n === 1)) start(mode, 1); else home();
+    if (query.get('sheet')) { show(query.get('sheet')); history.replaceState(null, '', location.pathname); } if (query.get('levels')) { ACTS.map(); } if (query.has('again')) history.replaceState(null, '', location.pathname); el('load').classList.add('off'); setTimeout(() => { el('load').hidden = true; P.say('game_ready'); }, own ? 500 : 60);
+    if (own && 'serviceWorker' in navigator && (location.protocol === 'https:' || query.has('sw'))) { const sw = navigator.serviceWorker, old = sw.controller;
+      // A newer version has arrived: open it at once on the home screen, otherwise the next visit has it. A level is never interrupted.
+      sw.addEventListener('controllerchange', () => { if (old && screen === 'home' && !sheet) location.reload();
+        // The first visit: what came before the worker and is not on its list (the player's language, the things of a feast) is asked for once more, from the browser's own store, so that the worker keeps it.
+        if (!old) for (const r of performance.getEntriesByType('resource')) if (/\/(mesh|words)\/|art_fest_/.test(r.name)) fetch(r.name).catch(() => {}); }); sw.register('sw.js').catch(() => {}); } },
+};
+const speaking = P.ready.then(() => { page.classList.remove('wait'); return speak(query.get('lang') || box.get('lang')); }); if (!document.createElement('canvas').getContext('webgl2')) speaking.then(() => { $('#load p').textContent = T('web_old'); $('#load div').hidden = true; P.progress(1); });
+})();
