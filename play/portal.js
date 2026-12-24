@@ -12,7 +12,7 @@
 //   consent   null, or what our own site has to ask before the first video
 //   rest(name, sound)   a pause between two rounds where the place may show an ad; resolves when the game may go on
 //   say(message, data), note(event, data), progress(0..1)   news for the place: start of a level, end of a level, loading
-//   straight  a new player starts in level 1 instead of the menu        revives   rescues by video for one try at a level        breaks   rest() may bring an ad
+//   straight  a new player starts in level 1 instead of the menu, only in a game with ONE way to play: with several the game shows them first        revives   rescues by video for one try at a level        breaks   rest() may bring an ad
 window.PORTAL = (() => { 'use strict';
   const query = new URLSearchParams(location.search), vn = /Saigon|Ho_Chi_Minh/.test(Intl.DateTimeFormat().resolvedOptions().timeZone) || (navigator.languages || []).some(l => /^vi\b/i.test(l));   // In Vietnam the player is asked first, elsewhere Google's own message does it. Windows calls Hanoi time Asia/Bangkok, hence the language.
   const box = {get: k => { try { return localStorage.getItem('tsc_' + k); } catch { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem('tsc_' + k) : localStorage.setItem('tsc_' + k, v); } catch { /* Private window: play on without saving. */ } }};
