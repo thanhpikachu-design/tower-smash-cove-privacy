@@ -1,6 +1,6 @@
 /* tools/build_site.py dựng, đừng sửa ở đây */
 @font-face{font-family:N;font-weight:900;src:url(nunito_950.woff) format("woff");font-display:swap}@font-face{font-family:N;font-weight:700;src:url(nunito_750.woff) format("woff");font-display:swap}
-:root{color-scheme:only light;--ink:#12355b;--soft:#557892;--frost:#d3edf7;--mist:#e9f7fc;--gold:#ffc22e;--blue:#1c9fe0;--green:#4bc24f;--st:env(safe-area-inset-top);--sr:env(safe-area-inset-right);--sb:env(safe-area-inset-bottom);--sl:env(safe-area-inset-left);--l:#123a63;--side:90deg}[dir=rtl]{--side:270deg}
+:root{color-scheme:only light;color-scheme:only light;--ink:#12355b;--soft:#557892;--frost:#d3edf7;--mist:#e9f7fc;--gold:#ffc22e;--blue:#1c9fe0;--green:#4bc24f;--st:env(safe-area-inset-top);--sr:env(safe-area-inset-right);--sb:env(safe-area-inset-bottom);--sl:env(safe-area-inset-left);--l:#123a63;--side:90deg}[dir=rtl]{--side:270deg}
 *{box-sizing:border-box;margin:0}html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}body{font:700 18px/1.6 N,system-ui,'Segoe UI',Roboto,'Noto Sans',sans-serif;color:var(--ink);background:linear-gradient(#dff4fd,#f6fcff 900px);overflow-x:hidden}.high body{line-height:1.8}a{color:#0b6fae}img{display:block;max-width:100%;height:auto}[hidden]{display:none!important}p,li{text-wrap:pretty}
 :focus-visible{outline:4px solid var(--gold);outline-offset:3px;border-radius:12px}
 .t{color:#fff;font-weight:900;-webkit-text-stroke:.17em var(--l);paint-order:stroke fill;stroke-linejoin:round;text-shadow:0 .07em 0 var(--l)}
